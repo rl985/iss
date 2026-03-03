@@ -1,0 +1,183 @@
+"""
+One Time Pad (OTP) Encryption Program
+======================================
+Encoding scheme:
+  Every printable ASCII character (codes 0-127) is mapped to its
+  7-bit binary representation (MSB first). Examples:
+    ' '  (32) -> 0100000     '!'  (33) -> 0100001
+    '.'  (46) -> 0101110     '/'  (47) -> 0101111
+    '?'  (63) -> 0111111     'A'  (65) -> 1000001
+    'Z'  (90) -> 1011010     'a'  (97) -> 1100001
+    'z' (122) -> 1111010     ','  (44) -> 0101100
+
+Randomness:
+  OTP key bits are generated with secrets.randbits(n), which
+  internally calls os.urandom() — the OS-level CSPRNG
+  (/dev/urandom on Linux, CryptGenRandom on Windows).
+  This guarantees each bit is independent and uniformly random.
+"""
+
+import secrets
+
+BITS_PER_CHAR = 7   # 7 bits covers all of ASCII 0-127
+
+
+# ── Encoding / Decoding ──────────────────────────────────────────────────────
+
+def char_to_binary(ch: str) -> str:
+    """Encode one character to a 7-bit binary string."""
+    code = ord(ch)
+    if not (0 <= code <= 127):
+        raise ValueError(f"Unsupported character: {ch!r} (ord={code})")
+    return format(code, f'0{BITS_PER_CHAR}b')
+
+
+def binary_to_char(bits: str) -> str:
+    """Decode a 7-bit binary string back to a single character."""
+    return chr(int(bits, 2))
+
+
+def string_to_binary(text: str) -> str:
+    """Encode a full string by concatenating per-character 7-bit codes."""
+    return ''.join(char_to_binary(c) for c in text)
+
+
+def binary_to_string(bits: str) -> str:
+    """Decode a binary string (length must be a multiple of 7) back to text."""
+    result = []
+    for i in range(0, len(bits), BITS_PER_CHAR):
+        chunk = bits[i: i + BITS_PER_CHAR]
+        if len(chunk) == BITS_PER_CHAR:
+            result.append(binary_to_char(chunk))
+    return ''.join(result)
+
+
+# ── Step 1 – Count zeros and ones ────────────────────────────────────────────
+
+def count_bits(bits: str):
+    """Return (num_zeros, num_ones) for a binary string."""
+    ones  = bits.count('1')
+    zeros = bits.count('0')
+    return zeros, ones
+
+
+def print_bit_counts(bits: str, label: str = "") -> None:
+    zeros, ones = count_bits(bits)
+    tag = f"[{label}] " if label else ""
+    print(f"{tag}Zeros: {zeros}  |  Ones: {ones}  |  Total: {zeros + ones}")
+
+
+# ── Step 3 – Generate n-bit OTP key ──────────────────────────────────────────
+
+def generate_otp_key(n: int) -> str:
+    """
+    Flip n independent unbiased bits.
+
+    secrets.randbits(n) reads from the OS entropy pool via os.urandom().
+    Each of the n bits is independently and uniformly distributed.
+    """
+    return format(secrets.randbits(n), f'0{n}b')
+
+
+# ── OTP encrypt / decrypt ─────────────────────────────────────────────────────
+
+def xor_bits(a: str, b: str) -> str:
+    return ''.join('1' if x != y else '0' for x, y in zip(a, b))
+
+
+def otp_encrypt(plaintext_bits: str, key_bits: str) -> str:
+    return xor_bits(plaintext_bits, key_bits)
+
+
+def otp_decrypt(ciphertext_bits: str, key_bits: str) -> str:
+    return xor_bits(ciphertext_bits, key_bits)   # XOR is its own inverse
+
+
+# ── Main ──────────────────────────────────────────────────────────────────────
+
+def main():
+    SEP  = "=" * 64
+    THIN = "-" * 64
+
+    print(SEP)
+    print("          ONE TIME PAD  (OTP)  ENCRYPTION PROGRAM")
+    print("   Encoding: 7-bit ASCII  (printable chars ' ' to '~')")
+    print(SEP)
+
+    # ── Step 2: security parameter n ─────────────────────────────────────────
+    while True:
+        try:
+            n = int(input("\n[Step 2] Enter security parameter n "
+                          "(OTP key length in bits): "))
+            if n > 0:
+                break
+            print("  n must be a positive integer.")
+        except ValueError:
+            print("  Invalid — please enter an integer.")
+
+    # ── Step 3: generate OTP key ──────────────────────────────────────────────
+    key_bits = generate_otp_key(n)
+    print(f"\n[Step 3] Generated {n} random bits via secrets.randbits / os.urandom")
+    print(f"  OTP Key : {key_bits}")
+    print_bit_counts(key_bits, "OTP Key")
+
+    # ── Step 4: get user message ──────────────────────────────────────────────
+    max_chars = n // BITS_PER_CHAR
+    print(f"\n[Step 4] Max message length for n={n}: {max_chars} character(s)")
+    while True:
+        user_input = input("  Enter your message: ")
+        msg_bits = string_to_binary(user_input)
+        if len(msg_bits) <= n:
+            break
+        print(f"  Too long! ({len(msg_bits)} bits > {n} bits, "
+              f"max {max_chars} chars). Please try a shorter string.")
+
+    # Use only as many key bits as the message needs
+    used_key = key_bits[: len(msg_bits)]
+
+    # ── Steps 5 & 6: plaintext binary + bit counts ───────────────────────────
+    print(f"\n{THIN}")
+    print(f"[Step 5] Plaintext  : {user_input!r}")
+    print(f"[Step 5] Plaintext binary ({len(msg_bits)} bits):")
+    print(f"  {msg_bits}")
+    print("[Step 6]", end="  ")
+    print_bit_counts(msg_bits, "Plaintext")
+
+    # ── Steps 7, 8, 9: encrypt ───────────────────────────────────────────────
+    cipher_bits = otp_encrypt(msg_bits, used_key)
+    print(f"\n{THIN}")
+    print(f"[Step 7]  OTP Encryption: ciphertext = plaintext XOR key")
+    print(f"[Step 8]  Encrypted binary ({len(cipher_bits)} bits):")
+    print(f"  {cipher_bits}")
+    print("[Step 9] ", end="  ")
+    print_bit_counts(cipher_bits, "Encrypted")
+
+    # ── Step 10: decode encrypted bits as characters ─────────────────────────
+    try:
+        enc_chars = binary_to_string(cipher_bits)
+    except Exception as e:
+        enc_chars = f"<decode error: {e}>"
+    print(f"[Step 10] Encrypted characters: {enc_chars!r}")
+
+    # ── Steps 11–14: decrypt ──────────────────────────────────────────────────
+    dec_bits = otp_decrypt(cipher_bits, used_key)
+    print(f"\n{THIN}")
+    print(f"[Step 11] OTP Decryption: plaintext = ciphertext XOR key")
+    print(f"[Step 12] Decrypted binary ({len(dec_bits)} bits):")
+    print(f"  {dec_bits}")
+    print("[Step 13]", end="  ")
+    print_bit_counts(dec_bits, "Decrypted")
+
+    dec_text = binary_to_string(dec_bits)
+    print(f"[Step 14] Decrypted characters: {dec_text!r}")
+
+    print(f"\n{SEP}")
+    if dec_text == user_input:
+        print("  RESULT: Decryption SUCCESSFUL — original message recovered!")
+    else:
+        print("  RESULT: ERROR — decryption mismatch (should never happen).")
+    print(SEP)
+
+
+if __name__ == "__main__":
+    main()
